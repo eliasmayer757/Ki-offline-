@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ultra Offline KI</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <style>
+        :root {
+            --bg: #0b0f19;
+            --card: rgba(21, 30, 49, 0.85);
+            --accent: #38bdf8;
+            --gradient: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+            --user-msg: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%);
+            --ai-msg: rgba(30, 41, 59, 0.9);
+            --text: #f8fafc;
+            --border: rgba(255, 255, 255, 0.12);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+        body { background: var(--bg); color: var(--text); height: 100vh; display: flex; justify-content: center; align-items: center; padding: 10px; }
+        .chat-app { width: 100%; max-width: 500px; height: 94vh; background: var(--card); backdrop-filter: blur(20px); border: 1px solid var(--border); border-radius: 24px; display: flex; flex-direction: column; overflow: hidden; }
+        .header { padding: 16px 20px; background: rgba(15, 23, 42, 0.6); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 1.2rem; font-weight: 800; background: var(--gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .status { font-size: 0.75rem; color: var(--accent); display: flex; align-items: center; gap: 6px; }
+        .status-dot { width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; box-shadow: 0 0 8px #f59e0b; }
+        .messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .msg { max-width: 85%; padding: 12px 16px; border-radius: 18px; font-size: 0.95rem; line-height: 1.45; word-wrap: break-word; white-space: pre-wrap; }
+        .msg.user { align-self: flex-end; background: var(--user-msg); color: #fff; border-bottom-right-radius: 4px; }
+        .msg.ai { align-self: flex-start; background: var(--ai-msg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+        .input-bar { padding: 12px 16px; background: rgba(15, 23, 42, 0.9); border-top: 1px solid var(--border); display: flex; gap: 10px; }
+        textarea { flex: 1; background: rgba(10, 15, 30, 0.8); border: 1px solid var(--border); border-radius: 18px; padding: 12px; color: var(--text); font-size: 0.95rem; resize: none; outline: none; height: 48px; }
+        textarea:focus { border-color: var(--accent); }
+        button { width: 48px; height: 48px; border-radius: 50%; background: var(--gradient); border: none; color: #090d16; font-size: 1.2rem; font-weight: 800; cursor: pointer; flex-shrink: 0; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+    </style>
+    <script type="module">
+        import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+        
+        env.allowLocalModels = false;
+        env.useBrowserCache = true;
+
+        const statusText = document.getElementById('statusText');
+        const statusDot = document.getElementById('statusDot');
+        const sendBtn = document.getElementById('sendBtn');
+        const chatInput = document.getElementById('chatInput');
+        const messages = document.getElementById('messages');
+
+        let generator = null;
+
+        async function init() {
+            try {
+                statusText.textContent = "Lade 360M KI (ca. 300 MB im WLAN)...";
+                generator = await pipeline('text-generation', 'Xenova/SmolLM2-360M-Instruct', { dtype: 'q8' });
+                
+                statusText.textContent = "Bereit (100% Offline)";
+                statusDot.style.background = "#10b981";
+                statusDot.style.boxShadow = "0 0 8px #10b981";
+                sendBtn.disabled = false;
+            } catch (err) {
+                statusText.textContent = "Fehler: " + err.message;
+            }
+        }
+
+        async function sendMessage() {
+            const query = chatInput.value.trim();
+            if (!query || !generator) return;
+
+            appendMsg('user', query);
+            chatInput.value = '';
+            chatInput.blur();
+            sendBtn.disabled = true;
+
+            const aiMsgDiv = appendMsg('ai', 'Denke nach...');
+
+            try {
+                const prompt = `<|im_start|>system\nDu bist eine intelligente Offline-KI. Antworte präzise auf Deutsch.<|im_end|>\n<|im_start|>user\n${query}<|im_end|>\n<|im_start|>assistant\n`;
+                const out = await generator(prompt, { max_new_tokens: 160, temperature: 0.7, do_sample: true });
+                
+                const fullText = out[0].generated_text;
+                const reply = fullText.split('<|im_start|>assistant\n')[1] || fullText;
+                aiMsgDiv.textContent = reply.replace('<|im_end|>', '').trim();
+            } catch (e) {
+                aiMsgDiv.textContent = "Fehler bei der Berechnung.";
+            } finally {
+                sendBtn.disabled = false;
+            }
+        }
+
+        function appendMsg(sender, text) {
+            const m = document.createElement('div');
+            m.className = `msg ${sender}`;
+            m.textContent = text;
+            messages.appendChild(m);
+            messages.scrollTop = messages.scrollHeight;
+            return m;
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            init();
+            sendBtn.addEventListener('click', sendMessage);
+            chatInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage();
+                }
+            });
+        });
+    </script>
+</head>
+<body>
+    <div class="chat-app">
+        <div class="header">
+            <h1>Ultra Offline KI</h1>
+            <div class="status"><div class="status-dot" id="statusDot"></div><span id="statusText">Modell lädt...</span></div>
+        </div>
+        <div class="messages" id="messages">
+            <div class="msg ai">Hallo! Sobald das Modell im WLAN geladen ist, läuft diese echte Sprach-KI komplett offline auf deinem iPhone.</div>
+        </div>
+        <div class="input-bar">
+            <textarea id="chatInput" placeholder="Frage stellen..."></textarea>
+            <button id="sendBtn" disabled>➔</button>
+        </div>
+    </div>
+</body>
+</html>
